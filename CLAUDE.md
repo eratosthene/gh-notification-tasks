@@ -20,5 +20,6 @@ This repo runs a scheduled GitHub Action, `.github/workflows/notification-tasks.
   - A checked `thread:<id>` item gets marked read.
   - A checked `review:` item stays checked across rebuilds.
 - **Triage state:** the hidden `<!-- unsubscribed:id@updated_at,... -->` line at the end of the issue body records review threads that were already unsubscribed, so each run doesn't repeat those writes.
+- **No cross-references:** if the issue body links to a PR or issue, GitHub adds a "mentioned this" event to it. Wrap every link in the body with `quiet_url()`, which routes it through redirect.github.com, and pass titles and other plain text through `no_ref()` (`md_escape()` already does). The hidden `<!-- id:... -->` comments are exempt.
 - **Write limit:** `MAX_ACTIONS` caps notification API writes per run. The default is 300.
 - **Testing:** test changes against mocked API responses by monkeypatching `gh()`. Never test against the real notifications API in triage mode.
