@@ -1,0 +1,32 @@
+name: Notification tasks
+
+on:
+  schedule:
+    # Every 20 min, 7am–6pm US Central, Mon–Fri (cron is UTC).
+    - cron: "*/20 13-23 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "report (build list only) or triage (also clean up noise)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notification-tasks
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build task list
+        run: python3 scripts/notification_tasks.py
+        env:
+          NOTIFY_TOKEN: ${{ secrets.NOTIFY_TOKEN }}
+          TRIAGE_MODE: ${{ inputs.mode || vars.TRIAGE_MODE || 'report' }}
+          KEEP_MENTIONS: ${{ vars.KEEP_MENTIONS || 'true' }}
