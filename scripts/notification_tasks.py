@@ -171,7 +171,20 @@ def one_line(text, n=90):
 
 
 def md_escape(text):
-    return re.sub(r"([\[\]<>])", r"\\\1", text or "")
+    return no_ref(re.sub(r"([\[\]<>])", r"\\\1", text or ""))
+
+
+# GitHub adds a "mentioned this" event to any issue or PR this body references, by
+# URL or by #123 / owner/repo#123. Link through redirect.github.com (as Dependabot
+# does) and put a word joiner after "#" in plain text so nothing counts as a reference.
+
+def quiet_url(url):
+    return re.sub(r"^https://github\.com/", "https://redirect.github.com/", url or "")
+
+
+def no_ref(text):
+    text = re.sub(r"#(?=\d)", "#\u2060", text or "")
+    return re.sub(r"\bgithub\.com/", "github\u2060.com/", text)
 
 
 # ---------------------------------------------------------------------- Main flow
@@ -267,7 +280,7 @@ def build_body(me, review_items, mine_items, mention_items, my_open, prev_checke
     if not review_items:
         L.append("_Nothing waiting on you._")
     for it in sorted(review_items, key=lambda i: (i["id"] in prev_checked, i["created"])):
-        L.append(f"- [{box(it['id'])}] **[{it['ref']}]({it['url']})** {md_escape(it['title'])}"
+        L.append(f"- [{box(it['id'])}] **[{no_ref(it['ref'])}]({quiet_url(it['url'])})** {md_escape(it['title'])}"
                  f" — by @{it['author']}, {it['via']}, opened {ago(it['created'])}"
                  f" <!-- id:{it['id']} -->")
     L.append("")
@@ -279,8 +292,8 @@ def build_body(me, review_items, mine_items, mention_items, my_open, prev_checke
         extra = f" — {it['reason']}, {ago(it['updated'])}"
         if it.get("comment"):
             c = it["comment"]
-            extra += f": @{c['who']} “[{md_escape(c['body'])}]({c['url']})”"
-        L.append(f"- [ ] **[{it['ref']}]({it['url']})** {md_escape(it['title'])}{extra} <!-- id:{it['id']} -->")
+            extra += f": @{c['who']} “[{md_escape(c['body'])}]({quiet_url(c['url'])})”"
+        L.append(f"- [ ] **[{no_ref(it['ref'])}]({quiet_url(it['url'])})** {md_escape(it['title'])}{extra} <!-- id:{it['id']} -->")
     L.append("")
 
     if KEEP_MENTIONS:
@@ -288,7 +301,7 @@ def build_body(me, review_items, mine_items, mention_items, my_open, prev_checke
         if not mention_items:
             L.append("_No unread mentions._")
         for it in mention_items:
-            link = f"[{it['ref']}]({it['url']})" if it["url"] else it["ref"]
+            link = f"[{no_ref(it['ref'])}]({quiet_url(it['url'])})" if it["url"] else no_ref(it["ref"])
             L.append(f"- [ ] **{link}** {md_escape(it['title'])} — {ago(it['updated'])} <!-- id:{it['id']} -->")
         L.append("")
 
@@ -297,7 +310,7 @@ def build_body(me, review_items, mine_items, mention_items, my_open, prev_checke
         L += ["| PR | Status | Updated |", "|---|---|---|"]
         for pr in sorted(my_open, key=lambda p: p["updatedAt"], reverse=True):
             ref = f"{pr['repository']['nameWithOwner']}#{pr['number']}"
-            L.append(f"| [{ref}]({pr['url']}) {one_line(pr['title'], 60)} | {status_bits(pr)} | {ago(pr['updatedAt'])} |")
+            L.append(f"| [{no_ref(ref)}]({quiet_url(pr['url'])}) {no_ref(one_line(pr['title'], 60))} | {status_bits(pr)} | {ago(pr['updatedAt'])} |")
     else:
         L.append("_None._")
     L.append("")
