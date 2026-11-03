@@ -7,6 +7,7 @@ Keeps:
   * PRs you authored that have unread activity (anything at all)
   * PRs where review is requested from you, directly or via one of your teams
     (drafts are hidden, and their threads left alone, until marked ready)
+  Merged PRs are never listed; their notifications are treated as noise.
   * Direct @mentions (toggle with KEEP_MENTIONS)
 
 In TRIAGE_MODE=triage it also:
@@ -189,7 +190,7 @@ def no_ref(text):
 
 # ---------------------------------------------------------------------- Main flow
 
-def classify_notifications(me, notifications, authored, review, drafts, pr_author_lookup):
+def classify_notifications(me, notifications, authored, review, drafts, pr_lookup):
     """Return dict of category -> list of notifications."""
     cats = {"mine": [], "review": [], "mention": [], "noise": [], "untouched": []}
     for n in notifications:
@@ -212,7 +213,11 @@ def classify_notifications(me, notifications, authored, review, drafts, pr_autho
             if key in review:
                 cats["review"].append(n)
                 continue
-            if pr_author_lookup(repo, number) == me:  # closed/merged PR of mine
+            info = pr_lookup(repo, number)
+            if info["merged"]:  # nothing left to act on
+                cats["noise"].append(n)
+                continue
+            if info["author"] == me:  # closed (unmerged) PR of mine
                 cats["mine"].append(n)
                 continue
         if reason == "mention" and KEEP_MENTIONS:
@@ -346,19 +351,20 @@ def main():
 
     author_cache = {}
 
-    def pr_author(repo, number):
+    def pr_info(repo, number):
         k = pr_key(repo, number)
         if k not in author_cache:
             try:
                 pr, _ = gh("GET", f"/repos/{repo}/pulls/{number}", ok_statuses=(404, 403))
-                author_cache[k] = ((pr or {}).get("user") or {}).get("login")
+                author_cache[k] = {"author": ((pr or {}).get("user") or {}).get("login"),
+                                   "merged": bool((pr or {}).get("merged"))}
             except RuntimeError as e:
                 warnings.append(str(e))
-                author_cache[k] = None
+                author_cache[k] = {"author": None, "merged": False}
         return author_cache[k]
 
     notifications = list(paged("/notifications", {"all": "false"}))
-    cats = classify_notifications(me, notifications, authored, review, drafts, pr_author)
+    cats = classify_notifications(me, notifications, authored, review, drafts, pr_info)
 
     # Existing issue + boxes the user ticked since last run.
     issue = find_issue(me)

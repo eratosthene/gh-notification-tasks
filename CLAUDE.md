@@ -9,6 +9,7 @@ This repo runs a scheduled GitHub Action, `.github/workflows/notification-tasks.
 - **Draft PRs:** hide them from the review list until they're marked ready. Never triage their threads (no marking read, no unsubscribing), so the "ready for review" notification still reaches him.
 - **Everything else,** such as watched repos, team mentions, or old threads he once commented on: mark read and unsubscribe, in triage mode only.
 - **Direct @mentions:** listed by default. Setting the `KEEP_MENTIONS` variable to `false` turns them off.
+- **Merged PRs:** never listed. Notifications on a merged PR count as noise, so triage mode marks them read and unsubscribes.
 - **Security alerts:** never touched.
 
 ## Implementation notes
