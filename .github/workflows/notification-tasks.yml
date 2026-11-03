@@ -2,8 +2,8 @@ name: Notification tasks
 
 on:
   schedule:
-    # Every 20 min, 7am–6pm US Central, Mon–Fri (cron is UTC).
-    - cron: "*/20 13-23 * * 1-5"
+    # Hourly at :07 (off the busy top of the hour), 7am–6pm US Central, Mon–Fri (cron is UTC).
+    - cron: "7 13-23 * * 1-5"
   workflow_dispatch:
     inputs:
       mode:
