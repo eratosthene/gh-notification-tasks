@@ -6,6 +6,7 @@ and optionally triage everything else.
 Keeps:
   * PRs you authored that have unread activity (anything at all)
   * PRs where review is requested from you, directly or via one of your teams
+    (drafts are hidden, and their threads left alone, until marked ready)
   * Direct @mentions (toggle with KEEP_MENTIONS)
 
 In TRIAGE_MODE=triage it also:
@@ -175,7 +176,7 @@ def md_escape(text):
 
 # ---------------------------------------------------------------------- Main flow
 
-def classify_notifications(me, notifications, authored, review, pr_author_lookup):
+def classify_notifications(me, notifications, authored, review, drafts, pr_author_lookup):
     """Return dict of category -> list of notifications."""
     cats = {"mine": [], "review": [], "mention": [], "noise": [], "untouched": []}
     for n in notifications:
@@ -191,6 +192,9 @@ def classify_notifications(me, notifications, authored, review, pr_author_lookup
             n["_key"] = key
             if key in authored:
                 cats["mine"].append(n)
+                continue
+            if key in drafts:  # leave alone so "ready for review" still arrives
+                cats["untouched"].append(n)
                 continue
             if key in review:
                 cats["review"].append(n)
@@ -265,7 +269,7 @@ def build_body(me, review_items, mine_items, mention_items, my_open, prev_checke
     for it in sorted(review_items, key=lambda i: (i["id"] in prev_checked, i["created"])):
         L.append(f"- [{box(it['id'])}] **[{it['ref']}]({it['url']})** {md_escape(it['title'])}"
                  f" — by @{it['author']}, {it['via']}, opened {ago(it['created'])}"
-                 f"{' (draft)' if it['draft'] else ''} <!-- id:{it['id']} -->")
+                 f" <!-- id:{it['id']} -->")
     L.append("")
 
     L.append(f"## 💬 New activity on your PRs ({len(mine_items)})")
@@ -323,6 +327,8 @@ def main():
     my_open = search_prs(f"is:pr is:open archived:false author:{me}")
     to_review = search_prs(f"is:pr is:open archived:false review-requested:{me}")
     authored = {pr_key(p["repository"]["nameWithOwner"], p["number"]) for p in my_open}
+    drafts = {pr_key(p["repository"]["nameWithOwner"], p["number"]) for p in to_review if p["isDraft"]}
+    to_review = [p for p in to_review if not p["isDraft"]]
     review = {pr_key(p["repository"]["nameWithOwner"], p["number"]): p for p in to_review}
 
     author_cache = {}
@@ -339,7 +345,7 @@ def main():
         return author_cache[k]
 
     notifications = list(paged("/notifications", {"all": "false"}))
-    cats = classify_notifications(me, notifications, authored, review, pr_author)
+    cats = classify_notifications(me, notifications, authored, review, drafts, pr_author)
 
     # Existing issue + boxes the user ticked since last run.
     issue = find_issue(me)
@@ -387,7 +393,7 @@ def main():
         ref = f"{p['repository']['nameWithOwner']}#{p['number']}"
         review_items.append({"id": f"review:{ref}", "ref": ref, "url": p["url"], "title": p["title"],
                              "author": (p.get("author") or {}).get("login", "ghost"), "via": via,
-                             "created": p["createdAt"], "draft": p["isDraft"]})
+                             "created": p["createdAt"]})
 
     def notif_item(n, with_comment):
         subj = n["subject"]
@@ -404,6 +410,7 @@ def main():
     stats = {
         "unread notifications scanned": len(notifications),
         "kept (your PRs / reviews / mentions)": f"{len(cats['mine'])} / {len(cats['review'])} / {len(cats['mention'])}",
+        "draft review requests hidden": len(drafts),
         "noise": len(cats["noise"]),
         "noise marked read + unsubscribed": noise_done if MODE == "triage" else "— (report mode)",
         "review threads unsubscribed from follow-ups": unsub_reviews if MODE == "triage" else "— (report mode)",
