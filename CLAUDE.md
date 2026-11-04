@@ -9,7 +9,8 @@ This repo runs a scheduled GitHub Action, `.github/workflows/notification-tasks.
 - **Draft PRs:** hide them from the review list until they're marked ready. Never triage their threads (no marking read, no unsubscribing), so the "ready for review" notification still reaches him.
 - **Everything else,** such as watched repos, team mentions, or old threads he once commented on: mark read and unsubscribe, in triage mode only.
 - **Direct @mentions:** listed by default. Setting the `KEEP_MENTIONS` variable to `false` turns them off.
-- **Merged PRs:** never listed. Notifications on a merged PR count as noise, so triage mode marks them read and unsubscribes.
+- **Merged PRs:** never in the task sections. Notifications on a merged PR count as noise, so triage mode marks them read and unsubscribes. The informational closed section below is the one place they appear.
+- **Closed since last run (informational):** PRs closed or merged since the last run that Chris commented on, reviewed or opened. Search-based, read-only, with no checkboxes.
 - **Security alerts:** never touched.
 
 ## Implementation notes
@@ -22,5 +23,6 @@ This repo runs a scheduled GitHub Action, `.github/workflows/notification-tasks.
   - A checked `review:` item stays checked across rebuilds.
 - **Triage state:** the hidden `<!-- unsubscribed:id@updated_at,... -->` line at the end of the issue body records review threads that were already unsubscribed, so each run doesn't repeat those writes.
 - **No cross-references:** if the issue body links to a PR or issue, GitHub adds a "mentioned this" event to it. Wrap every link in the body with `quiet_url()`, which routes it through redirect.github.com, and pass titles and other plain text through `no_ref()` (`md_escape()` already does). The hidden `<!-- id:... -->` comments are exempt.
+- **Last run:** the hidden `<!-- last-run:... -->` line records when the previous run started. The closed section searches from that time, falling back to 24 hours when it's missing.
 - **Write limit:** `MAX_ACTIONS` caps notification API writes per run. The default is 300.
 - **Testing:** test changes against mocked API responses by monkeypatching `gh()`. Never test against the real notifications API in triage mode.

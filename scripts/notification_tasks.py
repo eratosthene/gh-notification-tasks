@@ -9,6 +9,8 @@ Keeps:
     (drafts are hidden, and their threads left alone, until marked ready)
   Merged PRs are never listed; their notifications are treated as noise.
   * Direct @mentions (toggle with KEEP_MENTIONS)
+  * For information only: PRs you closed or merged, or that you commented on or
+    reviewed, since the last run
 
 In TRIAGE_MODE=triage it also:
   * marks every other notification as read and unsubscribes you from its thread
@@ -31,7 +33,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 API = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
 TOKEN = os.environ.get("NOTIFY_TOKEN", "")
@@ -111,7 +113,7 @@ query($q: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       ... on PullRequest {
-        url number title isDraft createdAt updatedAt reviewDecision
+        url number title isDraft createdAt updatedAt reviewDecision state closedAt
         repository { nameWithOwner }
         author { login }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -253,6 +255,13 @@ def saved_unsubs(body):
     return set(filter(None, m.group(1).split(","))) if m else set()
 
 
+def saved_last_run(body):
+    m = re.search(r"<!-- last-run:(\S+) -->", body or "")
+    if m:
+        return m.group(1)
+    return (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def checked_ids(body):
     return set(re.findall(r"^\s*- \[[xX]\].*<!-- id:(\S+) -->", body or "", flags=re.M))
 
@@ -274,7 +283,7 @@ def status_bits(pr):
     return ", ".join(bits)
 
 
-def build_body(me, review_items, mine_items, mention_items, my_open, prev_checked, stats):
+def build_body(me, review_items, mine_items, mention_items, my_open, closed_items, prev_checked, stats):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     L = [f"_Auto-updated {now} · mode: **{MODE}** · check a box to mark it seen._", ""]
 
@@ -316,6 +325,18 @@ def build_body(me, review_items, mine_items, mention_items, my_open, prev_checke
         for pr in sorted(my_open, key=lambda p: p["updatedAt"], reverse=True):
             ref = f"{pr['repository']['nameWithOwner']}#{pr['number']}"
             L.append(f"| [{no_ref(ref)}]({quiet_url(pr['url'])}) {no_ref(one_line(pr['title'], 60))} | {status_bits(pr)} | {ago(pr['updatedAt'])} |")
+    else:
+        L.append("_None._")
+    L.append("")
+
+    L.append(f"## ✅ Closed since last run ({len(closed_items)})")
+    if closed_items:
+        L.append("_For information only. Nothing to do here._")
+        L += ["| PR | Result | Closed |", "|---|---|---|"]
+        for pr in closed_items:
+            ref = f"{pr['repository']['nameWithOwner']}#{pr['number']}"
+            result = "merged" if pr["state"] == "MERGED" else "closed"
+            L.append(f"| [{no_ref(ref)}]({quiet_url(pr['url'])}) {no_ref(one_line(pr['title'], 60))} | {result} | {ago(pr['closedAt'] or pr['updatedAt'])} |")
     else:
         L.append("_None._")
     L.append("")
@@ -372,6 +393,14 @@ def main():
     prev_unsubs = saved_unsubs(issue["body"] if issue else "")
     unsubs = set()
 
+    # Closed PRs you commented on, reviewed or opened since the last run. Informational only.
+    run_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    since = saved_last_run(issue["body"] if issue else "")
+    closed_mine = {}
+    for role in ("commenter", "reviewed-by", "author"):
+        for p in search_prs(f"is:pr is:closed archived:false {role}:{me} updated:>={since}"):
+            closed_mine.setdefault(pr_key(p["repository"]["nameWithOwner"], p["number"]), p)
+
     actions = 0
 
     def act(method, path):
@@ -425,6 +454,7 @@ def main():
     mine_items = [notif_item(n, True) for n in cats["mine"] if not n.get("_done")]
     mine_items.sort(key=lambda i: i["updated"] or "", reverse=True)
     mention_items = [notif_item(n, False) for n in cats["mention"] if not n.get("_done")]
+    closed_items = sorted(closed_mine.values(), key=lambda p: p.get("closedAt") or p["updatedAt"], reverse=True)
 
     stats = {
         "unread notifications scanned": len(notifications),
@@ -435,8 +465,9 @@ def main():
         "review threads unsubscribed from follow-ups": unsub_reviews if MODE == "triage" else "— (report mode)",
         "API writes": f"{actions}/{MAX_ACTIONS}",
     }
-    body = build_body(me, review_items, mine_items, mention_items, my_open, prev_checked, stats)
+    body = build_body(me, review_items, mine_items, mention_items, my_open, closed_items, prev_checked, stats)
     body += f"\n<!-- unsubscribed:{','.join(sorted(unsubs))} -->"
+    body += f"\n<!-- last-run:{run_at} -->"
 
     if issue:
         gh("PATCH", f"/repos/{REPO}/issues/{issue['number']}", {"body": body})
